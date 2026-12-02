@@ -96,6 +96,3 @@ export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 /** Where the best score is kept between visits (this browser only). */
 export const BEST_KEY = 'sparkmoth.best';
-
-/** Fixed seeds for the four screenshot scenes, so the same seed always gives the same frame. */
-export const SHOT_SEEDS = { start: 1204, play: 5009, boss: 8008, end: 1212 };

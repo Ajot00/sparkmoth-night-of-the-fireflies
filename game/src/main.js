@@ -3,10 +3,12 @@
 // renderer paints what is there. The game moves between six screens: title,
 // play, paused, upgrade, game over and win.
 //
-// ?seed=N fixes the night's pattern. ?shot=start|play|boss|end (with &seed=N)
-// stages that scene instead of running the loop, paints it twice and sets
-// window.__shotReady for a screenshot.
-import { BEST_KEY, SHOT_SEEDS, STEP } from './config.js';
+// The game always starts at the title from a fresh random night — there is
+// no scene-select parameter and no way to jump to a scene. Screenshots come
+// from real play: the local driver reads the board through the read-only
+// window.__sparkmothState inspector and steers the moth with the mouse,
+// exactly as a human player would.
+import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import {
   createWorld, EVENT_BANK, EVENT_BOSS_HIT, EVENT_CUT, EVENT_GRAZE,
@@ -23,15 +25,11 @@ import {
   createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE,
   SCREEN_UPGRADE, SCREEN_WIN,
 } from './render.js';
-import { stageShot } from './shots.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
 const MAX_FRAME = 0.25;
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : (SHOT_SEEDS[shot] ?? Math.floor(Math.random() * 4294967296));
+const seed = Math.floor(Math.random() * 4294967296);
 
 const canvas = document.getElementById('game');
 canvas.width = 1280;
@@ -58,18 +56,6 @@ function saveBest(value) {
   }
 }
 
-function runShot(name) {
-  const scene = stageShot(name, world);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world.state, scene.screen, scene.best, { time: 3.2, particles });
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
-}
-
 function runGame() {
   const input = createInput(canvas);
   let screen = SCREEN_TITLE;
@@ -77,6 +63,26 @@ function runGame() {
   let picks = [];
   let accumulator = 0;
   let last = performance.now();
+
+  // Read-only board inspector for automated play: the local screenshot
+  // driver reads the board through this and steers the moth with the mouse,
+  // exactly as a human player would. It cannot set anything, jump scenes
+  // or change the seed — the game always runs its real loop from the title.
+  window.__sparkmothState = () => {
+    const s = world.state;
+    return {
+      screen, best,
+      score: s.score, night: s.night, lives: s.lives,
+      chain: s.chain.map((f) => f.colour),
+      litCount: s.litCount, bossHits: s.bossHits,
+      over: s.over, won: s.won, nightDone: s.nightDone,
+      moth: { x: s.moth.x, y: s.moth.y },
+      flies: s.flies.filter((f) => f.active && !f.chained).map((f) => ({ x: f.x, y: f.y, colour: f.colour })),
+      wasps: s.wasps.filter((w) => w.active).map((w) => ({ x: w.x, y: w.y, state: w.state })),
+      lanterns: s.lanterns.map((l) => ({ x: l.x, y: l.y, colour: l.colour, lit: l.lit })),
+      boss: { kind: s.boss.kind, hp: s.boss.hp, lit: s.boss.lit, striking: s.boss.striking, strikeX: s.boss.strikeX },
+    };
+  };
 
   // Screen readers (and anyone watching the page's text) hear the screen changes and each hit.
   function announce(message) {
@@ -110,6 +116,20 @@ function runGame() {
 
   function nightCleared() {
     picks = world.pickUpgrades();
+    const next = world.state.night + 1;
+    if (picks.length === 0) {
+      // Upgrade pool exhausted (6 upgrades, 12 nights): there is no card
+      // to offer, so advance directly instead of stranding the player on
+      // an empty upgrade screen no pick can leave. (The playtest harness
+      // already skips the pick when the pool is empty; the screen must do
+      // the same.) No upgrade is granted — the pool is simply spent.
+      audio.nightClear();
+      if (next > 12) { winGame(); return; }
+      world.startNight(next);
+      screen = SCREEN_PLAY;
+      announce(`Night ${next} of 12. No upgrades left. ${world.state.lives} lives.`);
+      return;
+    }
     screen = SCREEN_UPGRADE;
     audio.nightClear();
     announce(`Night ${world.state.night} cleared. Choose an upgrade.`);
@@ -245,5 +265,4 @@ function runGame() {
   requestAnimationFrame(frame);
 }
 
-if (shot) runShot(shot);
-else runGame();
+runGame();

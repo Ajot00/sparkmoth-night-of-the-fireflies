@@ -1,16 +1,126 @@
-// R4 thin-iteration playtest (Node, no browser): step the real world with the
-// real shots.js autopilot and assert the rules still work + the new species
+// R4 thin-iteration playtest (Node, no browser): step the real world with a
+// test-harness autopilot and assert the rules still work + the new species
 // fields exist and differ by colour. Run: node playtest-r4.mjs
+//
+// NOTE: the scene-staging below (stageScene + autopilotTarget) lives ONLY in
+// this test file. The shipped game (game/src/) has no scene-select hook at
+// all: it always boots at the title from a fresh random night, and the
+// screenshot driver plays it live with the mouse. Nothing here is shipped.
 import { createRandom } from './game/src/random.js';
 import { createWorld, EVENT_BANK, EVENT_NIGHT, EVENT_OVER, bioluminescentFlockingSteering } from './game/src/world.js';
-import { stageShot } from './game/src/shots.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE, harmonicPulseSynchronization, paintDynamicRadialLightmap, paintAdditiveIlluminationBuffer, paintProceduralPollenParticleField, paintDewSpecularGlints } from './game/src/render.js';
 import { COLOURS, COLOUR_NAMES, PALETTE } from './game/src/config.js';
+import { STEP } from './game/src/config.js';
 
 let failures = 0;
 function check(name, ok, extra = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`);
   if (!ok) failures += 1;
+}
+
+// ---- Test-harness autopilot (same policy the live driver uses) ----
+const START_SECONDS = 5;
+const PLAY_SECONDS = 45;
+const BOSS_SECONDS = 40;
+const END_LIMIT_SECONDS = 300;
+
+function bankLantern(state) {
+  // The lantern whose colour matches the most chained fireflies — among the
+  // lanterns actually on the field. (Night 1 has three amber lanterns and no
+  // teal/magenta ones, so a majority-colour lookup can return nothing and
+  // strand the moth with a full chain. This picks a real lantern.)
+  const counts = [0, 0, 0];
+  for (const f of state.chain) counts[f.colour] += 1;
+  let best = null;
+  for (const l of state.lanterns) {
+    if (!best || counts[l.colour] > counts[best.colour]) best = l;
+  }
+  return best;
+}
+
+function nearestFly(state) {
+  let best = null;
+  let bestD = Infinity;
+  for (const f of state.flies) {
+    if (!f.active || f.chained) continue;
+    const d = (f.x - state.moth.x) ** 2 + (f.y - state.moth.y) ** 2;
+    if (d < bestD) { bestD = d; best = f; }
+  }
+  return best;
+}
+
+function nearestWasp(state) {
+  let best = null;
+  let bestD = Infinity;
+  for (const w of state.wasps) {
+    if (!w.active) continue;
+    const d = (w.x - state.moth.x) ** 2 + (w.y - state.moth.y) ** 2;
+    if (d < bestD) { bestD = d; best = w; }
+  }
+  return { wasp: best, dist: Math.sqrt(bestD) };
+}
+
+function autopilotTarget(state, bankAt) {
+  const { wasp, dist } = nearestWasp(state);
+  if (wasp && dist < 110 && state.chain.length < bankAt) {
+    const dx = state.moth.x - wasp.x;
+    const dy = state.moth.y - wasp.y;
+    const d = Math.hypot(dx, dy) || 1;
+    return { x: state.moth.x + (dx / d) * 260, y: state.moth.y + (dy / d) * 260 };
+  }
+  if (state.chain.length >= bankAt) {
+    const lantern = bankLantern(state);
+    if (lantern) return { x: lantern.x, y: lantern.y - 30 };
+  }
+  const fly = nearestFly(state);
+  if (fly) return { x: fly.x, y: fly.y };
+  return { x: 640, y: 360 };
+}
+
+/**
+ * Set `world` to the named scene (start, play, boss or end) by playing the
+ * real rules forward from a fresh world with the harness autopilot, and
+ * return the screen to draw over it and the best score to show.
+ */
+function stageScene(name, world) {
+  world.reset();
+  if (name !== 'play' && name !== 'boss' && name !== 'end') {
+    for (let i = 0; i < START_SECONDS / STEP; i += 1) world.step(STEP, null, null, true);
+    return { screen: SCREEN_TITLE, best: 0 };
+  }
+  if (name === 'boss') {
+    world.startNight(8);
+    for (let i = 0; i < BOSS_SECONDS / STEP; i += 1) {
+      const target = autopilotTarget(world.state, 5);
+      world.step(STEP, null, target, false);
+      const s = world.state;
+      const waspsOut = s.wasps.some((w) => w.active);
+      if (s.bossHits >= 1 && s.chain.length >= 4 && waspsOut) break;
+    }
+    return { screen: SCREEN_PLAY, best: world.state.score };
+  }
+  if (name === 'end') {
+    // A hurried pilot: it flies straight at the nearest wasp, so the run ends.
+    for (let i = 0; i < END_LIMIT_SECONDS / STEP; i += 1) {
+      const { wasp } = nearestWasp(world.state);
+      const target = wasp ? { x: wasp.x, y: wasp.y } : autopilotTarget(world.state, 6);
+      if (world.step(STEP, null, target, false) & EVENT_OVER) break;
+    }
+    return { screen: SCREEN_OVER, best: world.state.score };
+  }
+  // Play: Night 5, until a long chain is flying with wasps about and at least
+  // one lantern lit, or the time cap. The chain must hold all three firefly
+  // kinds — the cover has to show Emberfly, Dewfly and Moonfly apart by hue.
+  world.startNight(5);
+  for (let i = 0; i < PLAY_SECONDS / STEP; i += 1) {
+    const target = autopilotTarget(world.state, 8);
+    world.step(STEP, null, target, false);
+    const s = world.state;
+    const waspsOut = s.wasps.filter((w) => w.active).length;
+    const kindsInChain = new Set(s.chain.map((f) => f.colour)).size;
+    if (s.chain.length >= 9 && kindsInChain === 3 && waspsOut >= 2 && s.litCount >= 1 && s.score > 0) break;
+  }
+  return { screen: SCREEN_PLAY, best: world.state.score };
 }
 
 // 1. Species fields: spawn flies across colours, blink + drift must differ.
@@ -31,10 +141,10 @@ function check(name, ok, extra = '') {
   check('drift multipliers differ by kind', new Set(drifts).size === 3, drifts.join(','));
 }
 
-// 2. Full scenes via the real shots.js autopilot.
+// 2. Full scenes via the harness autopilot.
 for (const name of ['start', 'play', 'boss', 'end']) {
   const world = createWorld(createRandom(5009));
-  const scene = stageShot(name, world);
+  const scene = stageScene(name, world);
   const s = world.state;
   if (name === 'start') check('start scene is title', scene.screen === SCREEN_TITLE);
   if (name === 'play') check('play scene: score>0, long chain, lantern lit', s.score > 0 && s.longestChain >= 5 && s.litCount >= 1, `score=${s.score} longest=${s.longestChain} lit=${s.litCount} night=${s.night}`);
@@ -50,7 +160,7 @@ for (const name of ['start', 'play', 'boss', 'end']) {
   for (let i = 0; i < 60 * 600; i += 1) {
     const s = world.state;
     let target = { x: 640, y: 360 };
-    // Flee a close wasp first (mirrors the shots.js autopilot's rule).
+    // Flee a close wasp first (mirrors the autopilot's rule).
     let wasp = null;
     let waspD = Infinity;
     for (const w of s.wasps) {
@@ -150,9 +260,9 @@ for (const name of ['start', 'play', 'boss', 'end']) {
   const fly = { x: 640, y: 360, phase: 0.5, driftMul: 1 };
   bioluminescentFlockingSteering(fly, 1 / 60, 10);
   check('fix 2: flocking steering moves the fly', fly.x !== 640 || fly.y !== 360, `x=${fly.x.toFixed(1)} y=${fly.y.toFixed(1)}`);
-  // Play scene: the cover chain must hold all three kinds (shots.js break rule).
+  // Play scene: the cover chain must hold all three kinds (harness break rule).
   const world = createWorld(createRandom(5009));
-  const scene = stageShot('play', world);
+  const scene = stageScene('play', world);
   const kinds = new Set(world.state.chain.map((f) => f.colour)).size;
   check('cover: play chain holds all 3 kinds', kinds === 3 && scene.screen === SCREEN_PLAY, `chain=${world.state.chain.length} kinds=${kinds} score=${world.state.score} lit=${world.state.litCount}`);
 }
