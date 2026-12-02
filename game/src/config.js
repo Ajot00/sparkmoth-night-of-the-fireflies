@@ -64,6 +64,11 @@ export const COLOURS = {
 };
 export const COLOUR_NAMES = ['amber', 'teal', 'violet'];
 
+/** Each firefly kind blinks to its own rhythm and drifts at its own pace:
+ * emberflies pulse slow and deep, dewflies flicker fast, moonflies glow long. */
+export const BLINK = { amber: 1.7, teal: 0.7, violet: 2.5 };
+export const DRIFT_MUL = { amber: 0.8, teal: 1.35, violet: 1.0 };
+
 export const PALETTE = {
   backdrop: '#14152e',
   skyTop: '#1b1d3d',

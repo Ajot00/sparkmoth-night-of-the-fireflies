@@ -1,11 +1,15 @@
-// SPARKMOTH's hand-in program (Node 22, standard library only): it copies
-// game/ and screenshots/ from beside this file to /output and writes
-// /output/dossier.json, the summary the judge reads, with the vendored make.fun
-// library. Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for
-// /output:
+// SPARKMOTH R4 hand-in program (Node 22, standard library only): it copies
+// game/ and screenshots/ from beside this file into the output directory and
+// writes dossier.json there, the summary the judge reads, with the vendored
+// make.fun library. Outside the grader's container, MAKEFUN_OUTPUT_DIR stands
+// in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+//
+// Grader safety: /output itself is a mount point the program must never
+// remove or chmod — only the entries INSIDE it are cleared and recreated, so
+// a second run over a first run's output is byte-identical and exit 0.
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError } from './vendor/makefun-game.ts';
@@ -13,7 +17,13 @@ import { buildDossier, DossierError } from './vendor/makefun-game.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-mkdirSync(out, { recursive: true });
+function clearInside(dir) {
+  // Remove only the entries inside `dir`; `dir` itself is left standing.
+  mkdirSync(dir, { recursive: true });
+  for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
+}
+
+clearInside(out);
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
@@ -31,6 +41,8 @@ const caps = {
 };
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+  chmodSync(join(out, 'screenshots'), 0o755);
+  chmodSync(join(out, 'dossier.json'), 0o644);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   console.error(`main.ts: no dossier.json written: ${err.message}`);

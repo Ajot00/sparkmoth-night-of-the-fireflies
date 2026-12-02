@@ -5,7 +5,7 @@
 // or sound. Nothing here allocates after createWorld returns.
 import {
   BANK_BASE, BASE_JOIN_RADIUS, BASE_MAX_CHAIN, BIG_HAUL_AT, BIG_HAUL_BONUS,
-  COLOUR_NAMES, FIELD, FLY, GRAZE_POINTS, GRAZE_RADIUS, LANTERN_NEED, LIVES,
+  BLINK, COLOUR_NAMES, DRIFT_MUL, FIELD, FLY, GRAZE_POINTS, GRAZE_RADIUS, LANTERN_NEED, LIVES,
   MAX_LIVES, MOTH, NIGHT_BONUS, WASP, WISP,
 } from './config.js';
 import { LANTERN_SPOTS, NIGHTS, UPGRADES } from './levels.js';
@@ -151,6 +151,9 @@ export function createWorld(random) {
     f.vy = 0;
     f.colour = Math.floor(random() * 3);
     f.phase = random() * TAU;
+    // Each kind keeps its own blink rhythm and drift pace from birth.
+    f.blink = BLINK[COLOUR_NAMES[f.colour]];
+    f.driftMul = DRIFT_MUL[COLOUR_NAMES[f.colour]];
   }
 
   function freeWasp() {
@@ -376,8 +379,9 @@ export function createWorld(random) {
       activeFlies += 1;
       if (!f.chained) {
         f.phase += dt * FLY.wander;
-        f.x += Math.cos(f.phase) * FLY.drift * dt + Math.sin(state.nightTime * 0.7 + f.phase) * 8 * dt;
-        f.y += Math.sin(f.phase * 1.3) * FLY.drift * 0.7 * dt;
+        const drift = FLY.drift * (f.driftMul ?? 1);
+        f.x += Math.cos(f.phase) * drift * dt + Math.sin(state.nightTime * 0.7 + f.phase) * 8 * dt;
+        f.y += Math.sin(f.phase * 1.3) * drift * 0.7 * dt;
         f.x = Math.min(FIELD.width - 20, Math.max(20, f.x));
         f.y = Math.min(FIELD.height - 90, Math.max(80, f.y));
       }

@@ -42,7 +42,12 @@ export function createRenderer(canvas) {
     stars.push({ x: (i * 137.5) % FIELD.width, y: (i * 89.3) % 260, r: 0.6 + ((i * 7) % 10) / 9 });
   }
 
-  function drawField(time) {
+  const pollen = [];
+  for (let i = 0; i < 26; i += 1) {
+    pollen.push({ x: (i * 211.7) % FIELD.width, y: 90 + ((i * 97.3) % 480), r: 1 + ((i * 5) % 3) * 0.7, speed: 6 + (i % 5) * 2, phase: i * 1.3 });
+  }
+
+  function drawField(time, lanterns) {
     const g = ctx.createLinearGradient(0, 0, 0, FIELD.height);
     g.addColorStop(0, PALETTE.skyTop);
     g.addColorStop(1, PALETTE.skyBottom);
@@ -67,6 +72,20 @@ export function createRenderer(canvas) {
     // Meadow floor.
     ctx.fillStyle = PALETTE.ground;
     ctx.fillRect(0, FIELD.height - 70, FIELD.width, 70);
+    // Warm light pools: a lit lantern warms the grass beneath it, and dew
+    // glints in the pool.
+    for (const l of lanterns ?? []) {
+      if (!l.lit) continue;
+      const colour = COLOURS[COLOUR_NAMES[l.colour]];
+      glowDot(ctx, l.x, FIELD.height - 34, 130, colour, 0.2);
+      for (let i = 0; i < 6; i += 1) {
+        const dx = -50 + i * 20;
+        ctx.globalAlpha = 0.25 + 0.25 * Math.sin(time * 2 + i * 1.7 + l.x);
+        ctx.fillStyle = '#fff6d8';
+        ctx.fillRect(l.x + dx, FIELD.height - 52 + ((i * 13) % 22), 2.4, 2.4);
+      }
+      ctx.globalAlpha = 1;
+    }
     ctx.strokeStyle = '#2c4426';
     ctx.lineWidth = 2;
     for (let x = 20; x < FIELD.width; x += 46) {
@@ -76,6 +95,17 @@ export function createRenderer(canvas) {
       ctx.quadraticCurveTo(x + sway, FIELD.height - 88, x + sway * 2, FIELD.height - 96);
       ctx.stroke();
     }
+    // Drifting pollen: the meadow breathes even when nothing is chased.
+    for (const m of pollen) {
+      const px = (m.x + time * m.speed) % FIELD.width;
+      const py = m.y + Math.sin(time * 0.5 + m.phase) * 6;
+      ctx.globalAlpha = 0.18 + 0.14 * Math.sin(time * 0.9 + m.phase);
+      ctx.fillStyle = '#ffe9a8';
+      ctx.beginPath();
+      ctx.arc(px, py, m.r, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   function drawLantern(lantern, time) {
@@ -137,10 +167,14 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  function drawFirefly(f, time) {
+  function drawFirefly(f, time, chorus) {
     const colour = COLOURS[COLOUR_NAMES[f.colour]];
-    const pulse = 0.75 + 0.25 * Math.sin(time * 5 + f.phase);
-    glowDot(ctx, f.x, f.y, 20, colour, 0.55 * pulse);
+    // Each kind blinks to its own rhythm: emberflies pulse slow and deep,
+    // dewflies flicker fast, moonflies hold a long glow.
+    const period = f.blink ?? 1.4;
+    const blink = 0.5 + 0.5 * Math.sin((time * TAU) / period + f.phase);
+    const boost = chorus ?? 1;
+    glowDot(ctx, f.x, f.y, 14 + blink * 12, colour, (0.3 + blink * 0.4) * boost);
     ctx.fillStyle = colour;
     ctx.beginPath();
     ctx.arc(f.x, f.y, 5, 0, TAU);
@@ -376,7 +410,7 @@ export function createRenderer(canvas) {
     ctx.fillText('Lead fireflies into the matching lantern. Longer chain = bigger score.', FIELD.width / 2, 232);
     ctx.fillStyle = PALETTE.gold;
     ctx.font = 'bold 24px system-ui, sans-serif';
-    ctx.fillText('12 NIGHTS · 3 BOSSES · CHAIN THE FIREFLIES', FIELD.width / 2, 266);
+    ctx.fillText('12 NIGHTS · 3 BOSSES · 3 FIREFLY KINDS · CHAIN THE LIGHT', FIELD.width / 2, 266);
     // Night list, two columns.
     panel(190, 292, 900, 300);
     ctx.textAlign = 'left';
@@ -491,7 +525,7 @@ export function createRenderer(canvas) {
 
   function draw(state, screen, best, extra) {
     const time = extra.time;
-    drawField(time);
+    drawField(time, state.lanterns);
     for (const l of state.lanterns) drawLantern(l, time);
     // Chain ribbon: a glowing dotted line from the moth through its fireflies.
     if (state.chain.length > 0) {
@@ -504,7 +538,12 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    for (const f of state.flies) if (f.active) drawFirefly(f, time);
+    // The chain IS the light: the moth's halo grows brighter and wider with
+    // every firefly it carries, and chained fireflies shine harder (the chorus).
+    if (state.chain.length > 0) {
+      glowDot(ctx, state.moth.x, state.moth.y, 90 + state.chain.length * 9, '#ffe9a8', 0.1 + state.chain.length * 0.012);
+    }
+    for (const f of state.flies) if (f.active) drawFirefly(f, time, f.chained ? 1.35 : 1);
     for (const w of state.wasps) if (w.active) drawWasp(w, time);
     for (const w of state.wisps) if (w.active) drawWisp(w);
     drawBoss(state.boss, time);
