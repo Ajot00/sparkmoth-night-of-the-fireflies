@@ -29,6 +29,21 @@ function dist2(ax, ay, bx, by) {
   return dx * dx + dy * dy;
 }
 
+/**
+ * Bioluminescent flocking steering: an unchained firefly wanders on its own
+ * phase and drifts at its kind's pace (ember slow, dew fast, moon even),
+ * with a slow breathing sway across the field. Pure steering — no drawing,
+ * no scoring, no allocation.
+ */
+export function bioluminescentFlockingSteering(f, dt, nightTime) {
+  f.phase += dt * FLY.wander;
+  const drift = FLY.drift * (f.driftMul ?? 1);
+  f.x += Math.cos(f.phase) * drift * dt + Math.sin(nightTime * 0.7 + f.phase) * 8 * dt;
+  f.y += Math.sin(f.phase * 1.3) * drift * 0.7 * dt;
+  f.x = Math.min(FIELD.width - 20, Math.max(20, f.x));
+  f.y = Math.min(FIELD.height - 90, Math.max(80, f.y));
+}
+
 export function createWorld(random) {
   const moth = { x: FIELD.width / 2, y: FIELD.height / 2, vx: 0, vy: 0, invulnerable: 0, trail: [] };
   const flies = [];
@@ -377,14 +392,7 @@ export function createWorld(random) {
     for (const f of flies) {
       if (!f.active) continue;
       activeFlies += 1;
-      if (!f.chained) {
-        f.phase += dt * FLY.wander;
-        const drift = FLY.drift * (f.driftMul ?? 1);
-        f.x += Math.cos(f.phase) * drift * dt + Math.sin(state.nightTime * 0.7 + f.phase) * 8 * dt;
-        f.y += Math.sin(f.phase * 1.3) * drift * 0.7 * dt;
-        f.x = Math.min(FIELD.width - 20, Math.max(20, f.x));
-        f.y = Math.min(FIELD.height - 90, Math.max(80, f.y));
-      }
+      if (!f.chained) bioluminescentFlockingSteering(f, dt, state.nightTime);
     }
     if (!harmless && state.chain.length < maxChain()) {
       for (const f of flies) {

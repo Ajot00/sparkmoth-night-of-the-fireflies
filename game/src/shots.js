@@ -93,14 +93,16 @@ export function stageShot(name, world) {
     return { screen: SCREEN_OVER, best: world.state.score };
   }
   // Play: Night 5, until a long chain is flying with wasps about and at least
-  // one lantern lit, or the time cap.
+  // one lantern lit, or the time cap. The chain must hold all three firefly
+  // kinds — the cover has to show Emberfly, Dewfly and Moonfly apart by hue.
   world.startNight(5);
   for (let i = 0; i < PLAY_SECONDS / STEP; i += 1) {
     const target = autopilotTarget(world.state, 8);
     world.step(STEP, null, target, false);
     const s = world.state;
     const waspsOut = s.wasps.filter((w) => w.active).length;
-    if (s.chain.length >= 9 && waspsOut >= 2 && s.litCount >= 1 && s.score > 0) break;
+    const kindsInChain = new Set(s.chain.map((f) => f.colour)).size;
+    if (s.chain.length >= 9 && kindsInChain === 3 && waspsOut >= 2 && s.litCount >= 1 && s.score > 0) break;
   }
   return { screen: SCREEN_PLAY, best: world.state.score };
 }

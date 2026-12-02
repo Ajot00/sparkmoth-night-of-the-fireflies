@@ -131,7 +131,7 @@ function runGame() {
       particles.popup(s.moth.x, s.moth.y - 34, 'GRAZE!', '#2ee6c8', 26);
     }
     if (events & EVENT_CUT) {
-      particles.popup(s.moth.x, s.moth.y - 30, 'CHAIN CUT!', '#b678ff', 24);
+      particles.popup(s.moth.x, s.moth.y - 30, 'CHAIN CUT!', '#ff5fd0', 24);
     }
     if (events & EVENT_LIT) {
       audio.lit();

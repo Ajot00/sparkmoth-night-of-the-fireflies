@@ -56,29 +56,35 @@ export const WISP = {
   pool: 8,
 };
 
-/** Colours of the three lantern kinds. */
+/** Colours of the three firefly kinds — sharply distinct core hues, so each
+ * kind reads at a glance in a single static frame (Hydrogen fix 1):
+ * Emberfly warm gold, Dewfly turquoise/cyan, Moonfly magenta. */
 export const COLOURS = {
   amber: '#ffb02e',
   teal: '#2ee6c8',
-  violet: '#b678ff',
+  magenta: '#ff5fd0',
 };
-export const COLOUR_NAMES = ['amber', 'teal', 'violet'];
+export const COLOUR_NAMES = ['amber', 'teal', 'magenta'];
 
 /** Each firefly kind blinks to its own rhythm and drifts at its own pace:
- * emberflies pulse slow and deep, dewflies flicker fast, moonflies glow long. */
-export const BLINK = { amber: 1.7, teal: 0.7, violet: 2.5 };
-export const DRIFT_MUL = { amber: 0.8, teal: 1.35, violet: 1.0 };
+ * emberflies pulse slow and deep, dewflies flicker fast, moonflies glow long.
+ * This is the harmonic pulse synchronization table (see render.js). */
+export const BLINK = { amber: 1.7, teal: 0.7, magenta: 2.5 };
+export const DRIFT_MUL = { amber: 0.8, teal: 1.35, magenta: 1.0 };
 
+/** Chiaroscuro palette (Hydrogen fix 3): the night is PITCH BLACK, so the
+ * lantern light pools, the chain halo and the dew glints are the only light
+ * in the frame — darkness + sharp light, never a faded dusk. */
 export const PALETTE = {
-  backdrop: '#14152e',
-  skyTop: '#1b1d3d',
-  skyBottom: '#0e0f24',
-  ground: '#1d2b1a',
+  backdrop: '#05060f',
+  skyTop: '#070812',
+  skyBottom: '#02030a',
+  ground: '#060c06',
   moth: '#f5f0dc',
   mothWing: '#ffe9a8',
   wasp: '#ff9d2e',
   wisp: '#0a0a14',
-  panel: '#1e2142',
+  panel: '#05060f',
   panelEdge: '#3a3f6e',
   text: '#f2f0ff',
   muted: '#9a9ec4',

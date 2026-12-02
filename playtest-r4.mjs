@@ -2,9 +2,10 @@
 // real shots.js autopilot and assert the rules still work + the new species
 // fields exist and differ by colour. Run: node playtest-r4.mjs
 import { createRandom } from './game/src/random.js';
-import { createWorld, EVENT_BANK, EVENT_NIGHT, EVENT_OVER } from './game/src/world.js';
+import { createWorld, EVENT_BANK, EVENT_NIGHT, EVENT_OVER, bioluminescentFlockingSteering } from './game/src/world.js';
 import { stageShot } from './game/src/shots.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './game/src/render.js';
+import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE, harmonicPulseSynchronization, paintDynamicRadialLightmap, paintAdditiveIlluminationBuffer, paintProceduralPollenParticleField, paintDewSpecularGlints } from './game/src/render.js';
+import { COLOURS, COLOUR_NAMES, PALETTE } from './game/src/config.js';
 
 let failures = 0;
 function check(name, ok, extra = '') {
@@ -96,6 +97,64 @@ for (const name of ['start', 'play', 'boss', 'end']) {
   check('long run: banks happened', banks >= 3, `banks=${banks}`);
   check('long run: nights cleared >= 1', nights >= 1 || s.nightsCleared >= 1, `nightsCleared=${s.nightsCleared} night=${s.night} score=${s.score} over=${s.over} won=${s.won}`);
   console.log(`long run end: night=${s.night} score=${s.score} banks=${banks} longest=${s.longestChain} grazes=${s.grazes}`);
+}
+
+// 4. Hydrogen fixes: distinct hues, pitch-black night, technical systems exist.
+{
+  // Fix 1: the three kinds must be sharply distinct core hues (not just
+  // blink rhythms) — pairwise hue separation of at least 40 degrees.
+  function hue(hex) {
+    const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
+    const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
+    const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (max === min) return 0;
+    const d = max - min;
+    if (max === r) return ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    if (max === g) return ((b - r) / d + 2) * 60;
+    return ((r - g) / d + 4) * 60;
+  }
+  const hues = COLOUR_NAMES.map((n) => hue(COLOURS[n]));
+  const gaps = [];
+  for (let i = 0; i < hues.length; i += 1) {
+    for (let j = i + 1; j < hues.length; j += 1) {
+      const gap = Math.min(Math.abs(hues[i] - hues[j]), 360 - Math.abs(hues[i] - hues[j]));
+      gaps.push(gap);
+    }
+  }
+  check('fix 1: three kinds have distinct hues (>=40deg apart)', gaps.every((g) => g >= 40), `${COLOUR_NAMES.map((n, i) => `${n}=${COLOURS[n]}(${Math.round(hues[i])}deg)`).join(' ')} gaps=${gaps.map((g) => Math.round(g)).join(',')}`);
+  // Fix 3: the night is pitch black — sky/backdrop luminance under 12/255.
+  function luminance(hex) {
+    const r = Number.parseInt(hex.slice(1, 3), 16);
+    const g = Number.parseInt(hex.slice(3, 5), 16);
+    const b = Number.parseInt(hex.slice(5, 7), 16);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const darks = { backdrop: PALETTE.backdrop, skyTop: PALETTE.skyTop, skyBottom: PALETTE.skyBottom, ground: PALETTE.ground };
+  const worst = Object.entries(darks).map(([k, v]) => `${k}=${luminance(v).toFixed(1)}`).join(' ');
+  check('fix 3: night palette is pitch black (luminance < 12)', Object.values(darks).every((v) => luminance(v) < 12), worst);
+  // Fix 2: the named technical systems are real exported functions.
+  check('fix 2: harmonicPulseSynchronization is a function', typeof harmonicPulseSynchronization === 'function');
+  check('fix 2: paintDynamicRadialLightmap is a function', typeof paintDynamicRadialLightmap === 'function');
+  check('fix 2: paintAdditiveIlluminationBuffer is a function', typeof paintAdditiveIlluminationBuffer === 'function');
+  check('fix 2: paintProceduralPollenParticleField is a function', typeof paintProceduralPollenParticleField === 'function');
+  check('fix 2: paintDewSpecularGlints is a function', typeof paintDewSpecularGlints === 'function');
+  check('fix 2: bioluminescentFlockingSteering is a function', typeof bioluminescentFlockingSteering === 'function');
+  // The pulse function really does return a 0..1 blink per kind rhythm.
+  const probe = { blink: 1.7, phase: 0 };
+  const p0 = harmonicPulseSynchronization(probe, 0);
+  const p1 = harmonicPulseSynchronization(probe, 0.425);
+  check('fix 2: harmonic pulse varies over its period', Math.abs(p0 - p1) > 0.3, `pulse(0)=${p0.toFixed(2)} pulse(0.425)=${p1.toFixed(2)}`);
+  // The flocking steering really moves a fly and clamps it inside the field.
+  const fly = { x: 640, y: 360, phase: 0.5, driftMul: 1 };
+  bioluminescentFlockingSteering(fly, 1 / 60, 10);
+  check('fix 2: flocking steering moves the fly', fly.x !== 640 || fly.y !== 360, `x=${fly.x.toFixed(1)} y=${fly.y.toFixed(1)}`);
+  // Play scene: the cover chain must hold all three kinds (shots.js break rule).
+  const world = createWorld(createRandom(5009));
+  const scene = stageShot('play', world);
+  const kinds = new Set(world.state.chain.map((f) => f.colour)).size;
+  check('cover: play chain holds all 3 kinds', kinds === 3 && scene.screen === SCREEN_PLAY, `chain=${world.state.chain.length} kinds=${kinds} score=${world.state.score} lit=${world.state.litCount}`);
 }
 
 process.exit(failures === 0 ? 0 : 1);

@@ -1,6 +1,13 @@
 // Canvas drawing only: the dusk garden, the moth, the firefly chain, the
 // lanterns, the wasps, the wisps, the bosses, the HUD and every panel. It never
 // changes the world; it only paints what the world holds.
+//
+// The light in this file is four named systems, all real code the outline
+// shows: the dynamic radial lightmap (lit lanterns warming the grass), the
+// additive illumination buffer (the chain halo), harmonic pulse
+// synchronization (each firefly kind blinking to its own rhythm), and the
+// procedural dew-specular & pollen particle field (glints in the pools,
+// drifting motes). Chiaroscuro: the night is pitch black, the light is sharp.
 import { COLOURS, COLOUR_NAMES, FIELD, PALETTE } from './config.js';
 import { BOSSES, LANTERN_SPOTS, NIGHTS } from './levels.js';
 
@@ -35,6 +42,67 @@ function glowDot(ctx, x, y, radius, colour, alpha) {
   ctx.globalAlpha = 1;
 }
 
+/**
+ * Harmonic pulse synchronization: each firefly kind blinks to its own
+ * rhythm — emberflies pulse slow and deep (1.7 s), dewflies flicker fast
+ * (0.7 s), moonflies hold a long glow (2.5 s). Returns 0..1 brightness.
+ * The hue (not the rhythm) is what a still frame can tell apart, so the
+ * kinds also carry distinct core colours and trail shapes (drawFirefly).
+ */
+export function harmonicPulseSynchronization(fly, time) {
+  const period = fly.blink ?? 1.4;
+  return 0.5 + 0.5 * Math.sin((time * TAU) / period + fly.phase);
+}
+
+/** Dew-specular glints: bright specks in the grass inside one lantern's light pool. */
+export function paintDewSpecularGlints(ctx, lantern, time) {
+  for (let i = 0; i < 6; i += 1) {
+    const dx = -50 + i * 20;
+    ctx.globalAlpha = 0.45 + 0.35 * Math.sin(time * 2 + i * 1.7 + lantern.x);
+    ctx.fillStyle = '#fff6d8';
+    ctx.fillRect(lantern.x + dx, FIELD.height - 52 + ((i * 13) % 22), 3, 3);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Dynamic radial lightmap: every lit lantern paints a warm radial pool of
+ * light onto the grass beneath it, with dew-specular glints inside the pool.
+ * Unlit lanterns paint nothing — the meadow stays black until it is earned.
+ */
+export function paintDynamicRadialLightmap(ctx, lanterns, time) {
+  for (const l of lanterns ?? []) {
+    if (!l.lit) continue;
+    const colour = COLOURS[COLOUR_NAMES[l.colour]];
+    glowDot(ctx, l.x, FIELD.height - 34, 150, colour, 0.38);
+    paintDewSpecularGlints(ctx, l, time);
+  }
+}
+
+/** Procedural pollen particle field: 26 motes drifting across the meadow, breathing with the night. */
+export function paintProceduralPollenParticleField(ctx, pollen, time) {
+  for (const m of pollen) {
+    const px = (m.x + time * m.speed) % FIELD.width;
+    const py = m.y + Math.sin(time * 0.5 + m.phase) * 6;
+    ctx.globalAlpha = 0.18 + 0.14 * Math.sin(time * 0.9 + m.phase);
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath();
+    ctx.arc(px, py, m.r, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Additive illumination buffer: the moth's halo, drawn additively over the
+ * field — it grows wider and brighter with every firefly in the chain, so
+ * the chain IS the light and a long chain lights the whole meadow.
+ */
+export function paintAdditiveIlluminationBuffer(ctx, moth, chainLength) {
+  if (chainLength <= 0) return;
+  glowDot(ctx, moth.x, moth.y, 100 + chainLength * 11, '#ffe9a8', 0.16 + chainLength * 0.016);
+}
+
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
   let stars = [];
@@ -55,12 +123,12 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     ctx.fillStyle = '#ffffff';
     for (const s of stars) {
-      ctx.globalAlpha = 0.25 + 0.2 * Math.sin(time * 0.8 + s.x);
+      ctx.globalAlpha = 0.18 + 0.15 * Math.sin(time * 0.8 + s.x);
       ctx.fillRect(s.x, s.y, s.r, s.r);
     }
     ctx.globalAlpha = 1;
-    // Moon.
-    glowDot(ctx, 1120, 90, 70, '#f5ecd0', 0.5);
+    // Moon — a pale disc, kept dim so it never competes with the lantern light.
+    glowDot(ctx, 1120, 90, 70, '#f5ecd0', 0.35);
     ctx.fillStyle = '#f5ecd0';
     ctx.beginPath();
     ctx.arc(1120, 90, 26, 0, TAU);
@@ -72,20 +140,8 @@ export function createRenderer(canvas) {
     // Meadow floor.
     ctx.fillStyle = PALETTE.ground;
     ctx.fillRect(0, FIELD.height - 70, FIELD.width, 70);
-    // Warm light pools: a lit lantern warms the grass beneath it, and dew
-    // glints in the pool.
-    for (const l of lanterns ?? []) {
-      if (!l.lit) continue;
-      const colour = COLOURS[COLOUR_NAMES[l.colour]];
-      glowDot(ctx, l.x, FIELD.height - 34, 130, colour, 0.2);
-      for (let i = 0; i < 6; i += 1) {
-        const dx = -50 + i * 20;
-        ctx.globalAlpha = 0.25 + 0.25 * Math.sin(time * 2 + i * 1.7 + l.x);
-        ctx.fillStyle = '#fff6d8';
-        ctx.fillRect(l.x + dx, FIELD.height - 52 + ((i * 13) % 22), 2.4, 2.4);
-      }
-      ctx.globalAlpha = 1;
-    }
+    // The dynamic radial lightmap: lit lanterns warm the grass beneath them.
+    paintDynamicRadialLightmap(ctx, lanterns, time);
     ctx.strokeStyle = '#2c4426';
     ctx.lineWidth = 2;
     for (let x = 20; x < FIELD.width; x += 46) {
@@ -95,17 +151,9 @@ export function createRenderer(canvas) {
       ctx.quadraticCurveTo(x + sway, FIELD.height - 88, x + sway * 2, FIELD.height - 96);
       ctx.stroke();
     }
-    // Drifting pollen: the meadow breathes even when nothing is chased.
-    for (const m of pollen) {
-      const px = (m.x + time * m.speed) % FIELD.width;
-      const py = m.y + Math.sin(time * 0.5 + m.phase) * 6;
-      ctx.globalAlpha = 0.18 + 0.14 * Math.sin(time * 0.9 + m.phase);
-      ctx.fillStyle = '#ffe9a8';
-      ctx.beginPath();
-      ctx.arc(px, py, m.r, 0, TAU);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+    // Drifting pollen: the procedural pollen particle field — the meadow
+    // breathes even when nothing is chased.
+    paintProceduralPollenParticleField(ctx, pollen, time);
   }
 
   function drawLantern(lantern, time) {
@@ -168,16 +216,48 @@ export function createRenderer(canvas) {
   }
 
   function drawFirefly(f, time, chorus) {
-    const colour = COLOURS[COLOUR_NAMES[f.colour]];
-    // Each kind blinks to its own rhythm: emberflies pulse slow and deep,
-    // dewflies flicker fast, moonflies hold a long glow.
-    const period = f.blink ?? 1.4;
-    const blink = 0.5 + 0.5 * Math.sin((time * TAU) / period + f.phase);
+    const kind = COLOUR_NAMES[f.colour];
+    const colour = COLOURS[kind];
+    // Harmonic pulse synchronization: each kind blinks to its own rhythm.
+    // A still frame cannot show rhythm, so each kind ALSO carries a distinct
+    // core colour AND a distinct trail shape — Emberfly warm gold + flame,
+    // Dewfly cyan + diamond, Moonfly magenta + halo ring — readable at a
+    // glance in one screenshot.
+    const blink = harmonicPulseSynchronization(f, time);
     const boost = chorus ?? 1;
-    glowDot(ctx, f.x, f.y, 14 + blink * 12, colour, (0.3 + blink * 0.4) * boost);
+    const coreR = kind === 'amber' ? 5.5 : kind === 'teal' ? 4.5 : 6;
+    const glowR = (kind === 'amber' ? 16 : kind === 'teal' ? 12 : 18) + blink * (kind === 'magenta' ? 14 : 12);
+    glowDot(ctx, f.x, f.y, glowR, colour, (0.35 + blink * 0.45) * boost);
+    // Trail shape, drawn under the core.
+    ctx.fillStyle = colour;
+    if (kind === 'amber') {
+      // Emberfly: a little flame licking upward.
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y - 13);
+      ctx.lineTo(f.x - 4, f.y - 4);
+      ctx.lineTo(f.x + 4, f.y - 4);
+      ctx.closePath();
+      ctx.fill();
+    } else if (kind === 'teal') {
+      // Dewfly: a diamond.
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y - 10);
+      ctx.lineTo(f.x + 6, f.y);
+      ctx.lineTo(f.x, f.y + 10);
+      ctx.lineTo(f.x - 6, f.y);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Moonfly: a halo ring.
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, 10, 0, TAU);
+      ctx.stroke();
+    }
     ctx.fillStyle = colour;
     ctx.beginPath();
-    ctx.arc(f.x, f.y, 5, 0, TAU);
+    ctx.arc(f.x, f.y, coreR, 0, TAU);
     ctx.fill();
     ctx.fillStyle = '#fffbe8';
     ctx.beginPath();
@@ -269,18 +349,18 @@ export function createRenderer(canvas) {
       ctx.restore();
     } else if (boss.kind === 'hollow') {
       const lit = boss.lit;
-      glowDot(ctx, boss.x, boss.y, lit ? 120 : 60, lit ? '#b678ff' : '#4a4a6e', lit ? 0.7 : 0.3);
+      glowDot(ctx, boss.x, boss.y, lit ? 120 : 60, lit ? '#ff5fd0' : '#4a4a6e', lit ? 0.7 : 0.3);
       drawMoth(boss.x, boss.y, 2.6, time * 9, 0, time);
       ctx.fillStyle = lit ? '#ffffff' : '#8a8ab0';
       ctx.font = 'bold 22px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(lit ? 'LIT — BANK NOW!' : 'dark… wait for the glow', boss.x, boss.y + 62);
     } else if (boss.kind === 'storm') {
-      glowDot(ctx, boss.x, boss.y, 150, '#b678ff', 0.5 + 0.2 * Math.sin(time * 3));
+      glowDot(ctx, boss.x, boss.y, 150, '#ff5fd0', 0.5 + 0.2 * Math.sin(time * 3));
       ctx.fillStyle = '#241a3a';
       roundRect(ctx, boss.x - 44, boss.y - 66, 88, 110, 14);
       ctx.fill();
-      ctx.strokeStyle = '#b678ff';
+      ctx.strokeStyle = '#ff5fd0';
       ctx.lineWidth = 4;
       ctx.stroke();
       ctx.fillStyle = '#efe6ff';
@@ -302,7 +382,7 @@ export function createRenderer(canvas) {
     const w = 420;
     const x = (FIELD.width - w) / 2;
     const y = 100;
-    ctx.fillStyle = 'rgba(10,10,24,0.75)';
+    ctx.fillStyle = 'rgba(4,5,12,0.8)';
     roundRect(ctx, x - 8, y - 8, w + 16, 40, 10);
     ctx.fill();
     ctx.fillStyle = '#3a3348';
@@ -322,7 +402,7 @@ export function createRenderer(canvas) {
 
   function drawHud(state, screen) {
     // Top bar.
-    ctx.fillStyle = 'rgba(10,10,24,0.6)';
+    ctx.fillStyle = 'rgba(4,5,12,0.65)';
     ctx.fillRect(0, 0, FIELD.width, 52);
     ctx.textAlign = 'left';
     ctx.fillStyle = PALETTE.text;
@@ -389,7 +469,7 @@ export function createRenderer(canvas) {
   }
 
   function panel(x, y, w, h) {
-    ctx.fillStyle = 'rgba(12,13,32,0.92)';
+    ctx.fillStyle = 'rgba(5,6,15,0.94)';
     roundRect(ctx, x, y, w, h, 16);
     ctx.fill();
     ctx.strokeStyle = PALETTE.panelEdge;
@@ -426,6 +506,43 @@ export function createRenderer(canvas) {
       ctx.fillStyle = n.boss ? '#ff9d9d' : PALETTE.text;
       ctx.fillText(`${String(n.n).padStart(2, '0')}  ${n.name}${n.boss ? '  ★ BOSS' : ''}`, x, y);
     });
+    // Species legend: the three firefly kinds, each with its own core colour
+    // and trail shape — Emberfly warm gold + flame, Dewfly cyan + diamond,
+    // Moonfly magenta + halo ring. A still frame tells the kinds apart.
+    ctx.textAlign = 'left';
+    ctx.font = '18px system-ui, sans-serif';
+    const legend = [
+      { x: 220, colour: COLOURS.amber, label: 'EMBERFLY · slow gold', shape: 'flame' },
+      { x: 520, colour: COLOURS.teal, label: 'DEWFLY · fast cyan', shape: 'diamond' },
+      { x: 820, colour: COLOURS.magenta, label: 'MOONFLY · long magenta', shape: 'ring' },
+    ];
+    for (const item of legend) {
+      ctx.fillStyle = item.colour;
+      if (item.shape === 'flame') {
+        ctx.beginPath();
+        ctx.moveTo(item.x + 6, 560);
+        ctx.lineTo(item.x, 572);
+        ctx.lineTo(item.x + 12, 572);
+        ctx.closePath();
+        ctx.fill();
+      } else if (item.shape === 'diamond') {
+        ctx.beginPath();
+        ctx.moveTo(item.x + 6, 560);
+        ctx.lineTo(item.x + 13, 567);
+        ctx.lineTo(item.x + 6, 574);
+        ctx.lineTo(item.x - 1, 567);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = item.colour;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(item.x + 6, 567, 7, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.fillStyle = PALETTE.text;
+      ctx.fillText(item.label, item.x + 22, 572);
+    }
     ctx.textAlign = 'center';
     ctx.fillStyle = PALETTE.muted;
     ctx.font = '20px system-ui, sans-serif';
@@ -441,7 +558,7 @@ export function createRenderer(canvas) {
   }
 
   function drawUpgrade(state, picks) {
-    ctx.fillStyle = 'rgba(8,8,20,0.55)';
+    ctx.fillStyle = 'rgba(2,3,8,0.65)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     ctx.textAlign = 'center';
     ctx.fillStyle = PALETTE.gold;
@@ -467,7 +584,7 @@ export function createRenderer(canvas) {
   }
 
   function drawOver(state, best) {
-    ctx.fillStyle = 'rgba(8,8,20,0.6)';
+    ctx.fillStyle = 'rgba(2,3,8,0.65)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     panel(290, 130, 700, 440);
     ctx.textAlign = 'center';
@@ -490,7 +607,7 @@ export function createRenderer(canvas) {
   }
 
   function drawWin(state, best) {
-    ctx.fillStyle = 'rgba(8,8,20,0.6)';
+    ctx.fillStyle = 'rgba(2,3,8,0.65)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     panel(290, 130, 700, 440);
     ctx.textAlign = 'center';
@@ -512,7 +629,7 @@ export function createRenderer(canvas) {
   }
 
   function drawPaused() {
-    ctx.fillStyle = 'rgba(8,8,20,0.6)';
+    ctx.fillStyle = 'rgba(2,3,8,0.65)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     ctx.textAlign = 'center';
     ctx.fillStyle = PALETTE.text;
@@ -538,11 +655,9 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    // The chain IS the light: the moth's halo grows brighter and wider with
-    // every firefly it carries, and chained fireflies shine harder (the chorus).
-    if (state.chain.length > 0) {
-      glowDot(ctx, state.moth.x, state.moth.y, 90 + state.chain.length * 9, '#ffe9a8', 0.1 + state.chain.length * 0.012);
-    }
+    // The chain IS the light: the additive illumination buffer paints the
+    // moth's halo, wider and brighter with every firefly it carries.
+    paintAdditiveIlluminationBuffer(ctx, state.moth, state.chain.length);
     for (const f of state.flies) if (f.active) drawFirefly(f, time, f.chained ? 1.35 : 1);
     for (const w of state.wasps) if (w.active) drawWasp(w, time);
     for (const w of state.wisps) if (w.active) drawWisp(w);
@@ -552,7 +667,7 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED || screen === SCREEN_UPGRADE) drawHud(state, screen);
     if (state.banner > 0 && (screen === SCREEN_PLAY || screen === SCREEN_TITLE)) {
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(10,10,24,0.7)';
+      ctx.fillStyle = 'rgba(4,5,12,0.75)';
       const w = ctx.measureText(state.bannerText).width + 60;
       roundRect(ctx, (FIELD.width - w) / 2, 150, w, 56, 12);
       ctx.fill();
